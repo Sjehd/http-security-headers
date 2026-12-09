@@ -1,4 +1,8 @@
-const USER_AGENT = "http-security-headers/1.0.0";
+const USER_AGENT = "http-security-headers/1.1.0";
+const REFERRER_POLICIES = new Set([
+  "no-referrer", "no-referrer-when-downgrade", "same-origin", "origin",
+  "strict-origin", "origin-when-cross-origin", "strict-origin-when-cross-origin",
+]);
 
 function finding(severity, code, message, recommendation) {
   return { severity, code, message, recommendation };
@@ -12,25 +16,43 @@ function hasFrameAncestors(csp) {
   return /(?:^|;)\s*frame-ancestors\s+[^;]+/i.test(csp);
 }
 
+function hasDirective(csp, directive) {
+  return new RegExp("(?:^|;)\\s*" + directive + "(?:\\s|;|$)", "i").test(csp);
+}
+
 function validReferrerPolicy(value) {
-  const allowed = new Set([
-    "no-referrer", "no-referrer-when-downgrade", "same-origin", "origin",
-    "strict-origin", "origin-when-cross-origin", "strict-origin-when-cross-origin",
-  ]);
   const directives = value.toLowerCase().split(",").map((part) => part.trim()).filter(Boolean);
-  return directives.length > 0 && directives.every((directive) => allowed.has(directive));
+  return directives.length > 0 && directives.every((directive) => REFERRER_POLICIES.has(directive));
+}
+
+function summarize(findings) {
+  return {
+    errors: findings.filter((item) => item.severity === "error").length,
+    warnings: findings.filter((item) => item.severity === "warning").length,
+    info: findings.filter((item) => item.severity === "info").length,
+  };
 }
 
 export function analyzeHeaders(headers, protocol = "https:") {
+  if (!headers || typeof headers.get !== "function") {
+    throw new TypeError("headers must implement the Fetch Headers.get() interface.");
+  }
+  if (!["http:", "https:"].includes(protocol)) throw new TypeError("protocol must be http: or https:");
+
   const findings = [];
   const csp = readHeader(headers, "content-security-policy");
+  const reportOnly = readHeader(headers, "content-security-policy-report-only");
   const hsts = readHeader(headers, "strict-transport-security");
   const contentType = readHeader(headers, "x-content-type-options");
   const referrer = readHeader(headers, "referrer-policy");
-  const frameOptions = readHeader(headers, "x-frame-options");
+  const frameOptions = readHeader(headers, "x-frame-options").toLowerCase();
 
   if (!csp) {
-    findings.push(finding("warning", "CSP_MISSING", "Content-Security-Policy is not set.", "Define a policy appropriate for the application. Start with report-only mode and test required resources before enforcing it."));
+    findings.push(finding("warning", "CSP_MISSING", "Content-Security-Policy is not set.", reportOnly
+      ? "A report-only policy is present, but it does not block violations. Validate it, then deploy an enforcing policy when safe."
+      : "Define a policy appropriate for the application. Start with report-only mode and test required resources before enforcing it."));
+  } else if (/\bunsafe-inline\b|\bunsafe-eval\b/i.test(csp)) {
+    findings.push(finding("info", "CSP_UNSAFE_KEYWORD", "The Content-Security-Policy contains unsafe-inline or unsafe-eval.", "Prefer nonces or hashes for inline scripts and avoid unsafe-eval where possible."));
   }
 
   if (!contentType) {
@@ -40,23 +62,29 @@ export function analyzeHeaders(headers, protocol = "https:") {
   }
 
   if (!referrer) {
-    findings.push(finding("warning", "REFERRER_POLICY_MISSING", "Referrer-Policy is not set.", "Use a policy such as strict-origin-when-cross-origin or no-referrer."));
+    findings.push(finding("warning", "REFERRER_POLICY_MISSING", "Referrer-Policy is not set.", "Use strict-origin-when-cross-origin or no-referrer."));
   } else if (!validReferrerPolicy(referrer)) {
-    findings.push(finding("warning", "REFERRER_POLICY_WEAK_OR_UNKNOWN", "The Referrer-Policy value " + JSON.stringify(referrer) + " is not recognized as a restrictive policy.", "Choose a recognized policy such as strict-origin-when-cross-origin or no-referrer."));
+    findings.push(finding("warning", "REFERRER_POLICY_UNKNOWN", "The Referrer-Policy value is not recognized.", "Choose a recognized policy such as strict-origin-when-cross-origin or no-referrer."));
   }
 
-  const hasFrameProtection = hasFrameAncestors(csp) || ["deny", "sameorigin"].includes(frameOptions.toLowerCase());
-  if (!hasFrameProtection) {
+  const frameProtected = hasFrameAncestors(csp) || ["deny", "sameorigin"].includes(frameOptions);
+  if (!frameProtected) {
     findings.push(finding("warning", "CLICKJACKING_PROTECTION_MISSING", "No CSP frame-ancestors directive or restrictive X-Frame-Options header was detected.", "Add frame-ancestors 'none' or an explicit trusted-origin list to Content-Security-Policy."));
+  }
+  if (frameOptions && !["deny", "sameorigin"].includes(frameOptions)) {
+    findings.push(finding("info", "X_FRAME_OPTIONS_UNSUPPORTED", "X-Frame-Options is present but is not DENY or SAMEORIGIN.", "Use CSP frame-ancestors; the ALLOW-FROM value is obsolete and widely unsupported."));
   }
 
   if (protocol === "https:") {
     if (!hsts) {
-      findings.push(finding("warning", "HSTS_MISSING", "Strict-Transport-Security is not set on this HTTPS response.", "After confirming HTTPS works across the site, consider Strict-Transport-Security: max-age=31536000; includeSubDomains."));
+      findings.push(finding("warning", "HSTS_MISSING", "Strict-Transport-Security is not set on this HTTPS response.", "After confirming HTTPS works across the site, consider a longer max-age. Add includeSubDomains only when every subdomain supports HTTPS."));
     } else {
       const maxAge = hsts.match(/(?:^|;)\s*max-age\s*=\s*(\d+)/i);
       if (!maxAge || Number(maxAge[1]) < 15552000) {
         findings.push(finding("warning", "HSTS_MAX_AGE_SHORT", "HSTS max-age is missing or shorter than 180 days.", "Review whether a longer max-age is appropriate for the domain."));
+      }
+      if (/preload/i.test(hsts) && !/includeSubDomains/i.test(hsts)) {
+        findings.push(finding("warning", "HSTS_PRELOAD_WITHOUT_SUBDOMAINS", "The HSTS preload token is present without includeSubDomains.", "Review current browser preload requirements before requesting preload inclusion."));
       }
     }
   }
@@ -66,6 +94,21 @@ export function analyzeHeaders(headers, protocol = "https:") {
   }
   if (!readHeader(headers, "cross-origin-opener-policy")) {
     findings.push(finding("info", "COOP_MISSING", "Cross-Origin-Opener-Policy is not set.", "Consider whether same-origin isolation is appropriate before setting a COOP policy."));
+  }
+  if (!readHeader(headers, "cross-origin-resource-policy")) {
+    findings.push(finding("info", "CORP_MISSING", "Cross-Origin-Resource-Policy is not set.", "Consider same-origin or same-site resource isolation where compatible with how resources are shared."));
+  }
+  if (!readHeader(headers, "cross-origin-embedder-policy")) {
+    findings.push(finding("info", "COEP_MISSING", "Cross-Origin-Embedder-Policy is not set.", "Only enable COEP after checking that required cross-origin resources opt in."));
+  }
+  if (!readHeader(headers, "x-permitted-cross-domain-policies")) {
+    findings.push(finding("info", "CROSS_DOMAIN_POLICY_MISSING", "X-Permitted-Cross-Domain-Policies is not set.", "For sites that do not need Adobe cross-domain policy files, consider setting it to none."));
+  }
+
+  const server = readHeader(headers, "server");
+  const poweredBy = readHeader(headers, "x-powered-by");
+  if (server || poweredBy) {
+    findings.push(finding("info", "TECHNOLOGY_DISCLOSURE", "The response discloses server technology metadata.", "Consider minimizing unnecessary version and framework disclosure. This is informational, not proof of a vulnerability."));
   }
 
   return findings;
@@ -97,18 +140,26 @@ export async function auditUrl(input, options = {}) {
     signal: AbortSignal.timeout(timeoutMs),
   });
 
+  if (!response || !response.headers || typeof response.headers.get !== "function") {
+    throw new TypeError("Fetch implementation returned an invalid response.");
+  }
+
   const finalUrl = response.url || url.href;
-  const findings = analyzeHeaders(response.headers, new URL(finalUrl).protocol);
+  let final;
+  try { final = new URL(finalUrl); } catch { throw new TypeError("Fetch implementation returned an invalid final URL."); }
+  if (!["http:", "https:"].includes(final.protocol)) throw new TypeError("Final response URL must use HTTP or HTTPS.");
+
+  const findings = analyzeHeaders(response.headers, final.protocol);
+  if (response.status >= 400) {
+    findings.unshift(finding("info", "HTTP_ERROR_STATUS", "The server returned HTTP " + response.status + ".", "Review the response status separately; header findings do not explain the application error."));
+  }
+
   return {
     requestedUrl: url.href,
-    finalUrl,
+    finalUrl: final.href,
     status: response.status,
     findings,
-    summary: {
-      errors: findings.filter((item) => item.severity === "error").length,
-      warnings: findings.filter((item) => item.severity === "warning").length,
-      info: findings.filter((item) => item.severity === "info").length,
-    },
+    summary: summarize(findings),
   };
 }
 
