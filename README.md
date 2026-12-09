@@ -22,7 +22,7 @@ Install globally after publishing to npm:
 
 - Content-Security-Policy presence, report-only distinction, and selected risky keywords.
 - X-Content-Type-Options must be nosniff.
-- Referrer-Policy presence and recognized values.
+- Referrer-Policy presence, recognized values, and the unsafe-url disclosure risk.
 - Clickjacking protection through CSP frame-ancestors or X-Frame-Options.
 - HSTS on HTTPS responses, including a basic max-age check.
 - Permissions-Policy, COOP, CORP, COEP, and X-Permitted-Cross-Domain-Policies presence.

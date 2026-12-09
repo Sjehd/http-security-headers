@@ -57,6 +57,12 @@ test("flags risky CSP keywords and obsolete frame options", () => {
   assert.ok(findings.some((item) => item.code === "X_FRAME_OPTIONS_UNSUPPORTED"));
 });
 
+test("recognizes unsafe-url Referrer-Policy and flags its disclosure risk", () => {
+  const findings = analyzeHeaders(headers({ "referrer-policy": "unsafe-url" }), "http:");
+  assert.ok(findings.some((item) => item.code === "REFERRER_POLICY_UNSAFE_URL" && item.severity === "warning"));
+  assert.ok(!findings.some((item) => item.code === "REFERRER_POLICY_UNKNOWN"));
+});
+
 test("reports technology disclosure without echoing version values", () => {
   const findings = analyzeHeaders(headers({ server: "Example/9.9", "x-powered-by": "Framework/4" }));
   const item = findings.find((entry) => entry.code === "TECHNOLOGY_DISCLOSURE");

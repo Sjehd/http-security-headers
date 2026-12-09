@@ -1,7 +1,7 @@
-const USER_AGENT = "http-security-headers/1.1.0";
+const USER_AGENT = "http-security-headers/1.1.1";
 const REFERRER_POLICIES = new Set([
   "no-referrer", "no-referrer-when-downgrade", "same-origin", "origin",
-  "strict-origin", "origin-when-cross-origin", "strict-origin-when-cross-origin",
+  "strict-origin", "origin-when-cross-origin", "strict-origin-when-cross-origin", "unsafe-url",
 ]);
 
 function finding(severity, code, message, recommendation) {
@@ -65,6 +65,8 @@ export function analyzeHeaders(headers, protocol = "https:") {
     findings.push(finding("warning", "REFERRER_POLICY_MISSING", "Referrer-Policy is not set.", "Use strict-origin-when-cross-origin or no-referrer."));
   } else if (!validReferrerPolicy(referrer)) {
     findings.push(finding("warning", "REFERRER_POLICY_UNKNOWN", "The Referrer-Policy value is not recognized.", "Choose a recognized policy such as strict-origin-when-cross-origin or no-referrer."));
+  } else if (referrer.toLowerCase().split(",").some((part) => part.trim() === "unsafe-url")) {
+    findings.push(finding("warning", "REFERRER_POLICY_UNSAFE_URL", "Referrer-Policy includes unsafe-url, which can disclose the full source URL to other origins.", "Prefer strict-origin-when-cross-origin or no-referrer."));
   }
 
   const frameProtected = hasFrameAncestors(csp) || ["deny", "sameorigin"].includes(frameOptions);
