@@ -23,7 +23,10 @@ test("accepts valid baseline headers and CSP frame protection", () => {
     "referrer-policy": "strict-origin-when-cross-origin",
     "strict-transport-security": "max-age=31536000; includeSubDomains",
     "permissions-policy": "camera=(), microphone=()",
-    "cross-origin-opener-policy": "same-origin"
+    "cross-origin-opener-policy": "same-origin",
+    "cross-origin-resource-policy": "same-origin",
+    "cross-origin-embedder-policy": "require-corp",
+    "x-permitted-cross-domain-policies": "none"
   }), "https:");
   assert.deepEqual(findings, []);
 });
@@ -37,6 +40,33 @@ test("accepts X-Frame-Options as clickjacking protection", () => {
     "strict-transport-security": "max-age=31536000"
   }), "https:");
   assert.ok(!findings.some((item) => item.code === "CLICKJACKING_PROTECTION_MISSING"));
+});
+
+test("flags report-only CSP as not enforcing policy", () => {
+  const findings = analyzeHeaders(headers({ "content-security-policy-report-only": "default-src 'self'" }));
+  const csp = findings.find((item) => item.code === "CSP_MISSING");
+  assert.match(csp.recommendation, /does not block violations/);
+});
+
+test("flags risky CSP keywords and obsolete frame options", () => {
+  const findings = analyzeHeaders(headers({
+    "content-security-policy": "default-src 'self' 'unsafe-inline'",
+    "x-frame-options": "ALLOW-FROM https://example.test"
+  }));
+  assert.ok(findings.some((item) => item.code === "CSP_UNSAFE_KEYWORD"));
+  assert.ok(findings.some((item) => item.code === "X_FRAME_OPTIONS_UNSUPPORTED"));
+});
+
+test("reports technology disclosure without echoing version values", () => {
+  const findings = analyzeHeaders(headers({ server: "Example/9.9", "x-powered-by": "Framework/4" }));
+  const item = findings.find((entry) => entry.code === "TECHNOLOGY_DISCLOSURE");
+  assert.ok(item);
+  assert.ok(!JSON.stringify(item).includes("9.9"));
+});
+
+test("rejects invalid protocol and headers inputs", () => {
+  assert.throws(() => analyzeHeaders({}, "https:"), /Headers.get/);
+  assert.throws(() => analyzeHeaders(headers(), "ftp:"), /protocol/);
 });
 
 test("rejects invalid protocols and credential-bearing URLs", async () => {
@@ -67,6 +97,20 @@ test("uses injected fetch and returns a structured report", async () => {
   assert.equal(report.status, 200);
   assert.equal(report.summary.warnings, 0);
   assert.match(formatReport(report), /HTTP Security Headers Audit/);
+});
+
+test("adds an informational finding for HTTP error status", async () => {
+  const report = await auditUrl("https://example.test", {
+    fetchImpl: async () => ({ status: 503, url: "https://example.test/", headers: headers() })
+  });
+  assert.ok(report.findings.some((item) => item.code === "HTTP_ERROR_STATUS"));
+});
+
+test("rejects invalid fetch responses and final URL schemes", async () => {
+  await assert.rejects(() => auditUrl("https://example.test", { fetchImpl: async () => ({ status: 200 }) }), /invalid response/);
+  await assert.rejects(() => auditUrl("https://example.test", {
+    fetchImpl: async () => ({ status: 200, url: "ftp://example.test", headers: headers() })
+  }), /Final response URL/);
 });
 
 test("validates timeout bounds", async () => {

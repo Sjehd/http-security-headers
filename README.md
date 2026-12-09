@@ -1,6 +1,6 @@
 # HTTP Security Headers Audit
 
-A zero-dependency Node.js CLI that requests a URL and checks a focused set of HTTP security response headers. It reports missing or weak configurations with actionable recommendations.
+A zero-dependency Node.js CLI that requests a URL and checks a focused set of HTTP security response headers. It reports missing or potentially weak configurations with actionable recommendations.
 
 ## Requirements
 
@@ -20,17 +20,17 @@ Install globally after publishing to npm:
 
 ## Checks
 
-| Header / control | What is checked |
-| --- | --- |
-| Content-Security-Policy | Presence and whether frame-ancestors is provided |
-| X-Content-Type-Options | Must be nosniff |
-| Referrer-Policy | Presence and recognized restrictive values |
-| Clickjacking protection | CSP frame-ancestors or restrictive X-Frame-Options |
-| Strict-Transport-Security | HTTPS responses only; checks for a meaningful max-age |
-| Permissions-Policy | Reports when absent |
-| Cross-Origin-Opener-Policy | Reports when absent |
+- Content-Security-Policy presence, report-only distinction, and selected risky keywords.
+- X-Content-Type-Options must be nosniff.
+- Referrer-Policy presence and recognized values.
+- Clickjacking protection through CSP frame-ancestors or X-Frame-Options.
+- HSTS on HTTPS responses, including a basic max-age check.
+- Permissions-Policy, COOP, CORP, COEP, and X-Permitted-Cross-Domain-Policies presence.
+- Informational technology-disclosure signal for Server and X-Powered-By.
 
-The tool makes one GET request, follows redirects, and audits the final response headers. It does not download or parse the response body, crawl links, exploit vulnerabilities, or modify the target server.
+## Behavior
+
+The tool makes one GET request, follows redirects, and audits the final response headers. It does not download or parse the response body, crawl links, exploit vulnerabilities, or modify the target server. The final HTTP status is included in the report.
 
 ## Exit codes
 
@@ -40,9 +40,9 @@ The tool makes one GET request, follows redirects, and audits the final response
 
 ## Security and limitations
 
-This is a focused diagnostic, not a penetration test, compliance certification, or complete security assessment. A header can be present but still be unsuitable for a particular application. Content Security Policy and HSTS settings must be designed and rolled out with knowledge of the site's architecture and subdomains.
+This is a focused diagnostic, not a penetration test, compliance certification, or complete security assessment. Header presence does not prove a policy is appropriate. CSP and HSTS settings must be designed and rolled out with knowledge of the site's architecture and subdomains.
 
-Only absolute HTTP and HTTPS URLs are accepted. Embedded URL credentials are rejected. The request uses a timeout and does not execute page scripts.
+Only absolute HTTP and HTTPS URLs are accepted. Embedded URL credentials are rejected. The request uses a timeout and does not execute page scripts. Redirects are followed by the Fetch implementation; the report describes the final response, not every redirect hop.
 
 ## Development
 
