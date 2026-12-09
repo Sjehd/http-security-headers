@@ -1,0 +1,11 @@
+{
+  "name": "http-security-headers",
+  "version": "1.0.0",
+  "description": "A zero-dependency CLI for auditing HTTP security response headers.",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "bin": { "http-security-headers": "./src/cli.js" },
+  "scripts": { "test": "node --test", "check": "node --check src/audit.js && node --check src/cli.js" },
+  "keywords": ["http", "security-headers", "csp", "hsts", "cli", "web-security"],
+  "license": "MIT"
+}
