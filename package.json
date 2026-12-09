@@ -1,11 +1,44 @@
 {
   "name": "http-security-headers",
-  "version": "1.0.0",
-  "description": "A zero-dependency CLI for auditing HTTP security response headers.",
+  "version": "1.1.0",
+  "description": "A zero-dependency CLI and library for auditing HTTP security response headers.",
   "type": "module",
-  "engines": { "node": ">=20" },
-  "bin": { "http-security-headers": "./src/cli.js" },
-  "scripts": { "test": "node --test", "check": "node --check src/audit.js && node --check src/cli.js" },
-  "keywords": ["http", "security-headers", "csp", "hsts", "cli", "web-security"],
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "http-security-headers": "./src/cli.js"
+  },
+  "exports": {
+    ".": "./src/audit.js"
+  },
+  "files": [
+    "src/",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check src/audit.js && node --check src/cli.js",
+    "prepublishOnly": "npm test && npm run check"
+  },
+  "keywords": [
+    "http",
+    "security-headers",
+    "csp",
+    "hsts",
+    "cli",
+    "web-security",
+    "nodejs"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Sjehd/http-security-headers.git"
+  },
+  "homepage": "https://github.com/Sjehd/http-security-headers#readme",
+  "bugs": {
+    "url": "https://github.com/Sjehd/http-security-headers/issues"
+  },
   "license": "MIT"
 }
